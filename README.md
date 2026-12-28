@@ -4,6 +4,14 @@
 
 En väckarklocka som går på **plats** i stället för tid. Ställ in din hållplats och hur långt innan (t.ex. 1 km) eller hur många minuter före ankomst (t.ex. 15 min) du vill bli väckt. Blir bussen sen sover du bara längre.
 
+<p align="center">
+  <img src="docs/bilder/sv-valj-plats.png" width="24%" alt="Välj plats: Malmö C på kartan med en cirkel som visar larmavståndet 1 km, ljust tema">
+  <img src="docs/bilder/sv-tid.png" width="24%" alt="Tidsläge: väck mig 15 minuter före beräknad ankomst">
+  <img src="docs/bilder/sv-pa-vag.png" width="24%" alt="På väg: 3,4 km kvar till Malmö C, larmar om 2,4 km">
+  <img src="docs/bilder/sv-larm.png" width="24%" alt="Larmet går: Dags att gå av snart, med knappar för att stänga av eller snooza">
+</p>
+<p align="center"><sub>Välj plats, välj avstånd eller tid, sov lugnt och bli väckt i tid. Kartor: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-bidragsgivare.</sub></p>
+
 - **Webb** (PWA): öppna sidan i mobilens webbläsare och välj ”Lägg till på startskärmen”.
 - **Android**: installera `GeoLarm-X.Y.Z.apk` från [senaste versionen](../../releases/latest). Fungerar med släckt skärm.
 
@@ -42,7 +50,7 @@ Saknas en text i ett språk används den engelska.
 
 ## Versioner
 
-Versionen står i `package.json`. När den ändras och pushas till `main` skapar GitHub Actions taggen `vX.Y.Z` och en release "GeoLarm X.Y.Z" med APK:n. Övriga pushar blir testbyggen (pre-release) med versionen `X.Y.Z-dev.N`.
+Versionen står i `package.json`. När den ändras och pushas till `main` skapar GitHub Actions taggen `vX.Y.Z` och en release "GeoLarm X.Y.Z" med APK:n. Övriga pushar blir testbyggen (pre-release) med versionen `X.Y.Z-dev.N`. Ändringar i bara dokumentationen (`*.md` och `docs/`) bygger ingenting.
 
 ## Länkar för stöd och YouTube
 
@@ -57,7 +65,7 @@ npx cap sync android     # kopiera www/ till Android-projektet (kräver Node 24+
 npx cap open android     # öppna i Android Studio
 ```
 
-Pull requests provbyggs av `.github/workflows/check.yml`. Varje push till `main` bygger och publicerar en APK (`android.yml`). Webbversionen publiceras på GitHub Pages genom att `pages.yml` körs manuellt.
+Pull requests provbyggs av `.github/workflows/check.yml`. Varje push till `main` som ändrar mer än dokumentationen bygger och publicerar en APK (`android.yml`). Webbversionen publiceras på GitHub Pages genom att `pages.yml` körs manuellt.
 
 ### Signering
 
