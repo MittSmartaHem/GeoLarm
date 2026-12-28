@@ -1,0 +1,114 @@
+name: Bygg Android-APK
+
+# Versionen styrs av "version" i package.json:
+# - Ny version som saknar tagg -> taggen vX.Y.Z skapas och en riktig release "GeoLarm X.Y.Z" publiceras.
+# - Annars -> testbygge (pre-release) "X.Y.Z-dev.N".
+# Det går också att pusha en tagg vX.Y.Z direkt.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Android SDK finns redan förinstallerat på ubuntu-latest (ANDROID_HOME)
+      - name: Installera beroenden
+        run: npm ci
+
+      - name: Sätt version
+        run: |
+          PKG="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"; KIND=release
+          elif ! git rev-parse -q --verify "refs/tags/v$PKG" >/dev/null; then
+            V="$PKG"; KIND=release
+          else
+            V="$PKG-dev.${GITHUB_RUN_NUMBER}"; KIND=dev
+          fi
+          echo "GEOLARM_VERSION=$V" >> "$GITHUB_ENV"
+          echo "RELEASE_KIND=$KIND" >> "$GITHUB_ENV"
+          echo "window.GEOLARM_VERSION = '$V';" > www/version.js
+          echo "Version: $V"
+
+      - name: Synka webbappen till Android
+        run: npx cap sync android
+
+      - name: Bygg APK
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_B64" ]; then
+            # Release-signerad med nyckeln från GitHub Secrets
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            ./gradlew assembleRelease --no-daemon
+            APK=app/build/outputs/apk/release/app-release.apk
+            rm -f "$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::Release-nyckeln saknas i GitHub Secrets. APK:n signeras med en tillfällig debug-nyckel och kan inte installeras ovanpå andra versioner."
+            # assembleRelease byggs också (osignerad) för att fånga fel i release-konfigurationen
+            ./gradlew assembleDebug assembleRelease --no-daemon
+            APK=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          cp "$APK" "../GeoLarm-${GEOLARM_VERSION}.apk"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "../GeoLarm-${GEOLARM_VERSION}.apk" | tee ../signatur.txt
+          echo "SIGNER_SHA256=$(grep -m1 'SHA-256' ../signatur.txt | awk '{print $NF}')" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GeoLarm-${{ env.GEOLARM_VERSION }}
+          path: GeoLarm-*.apk
+
+      - name: Publicera release
+        if: env.RELEASE_KIND == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.GEOLARM_VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: GeoLarm ${{ env.GEOLARM_VERSION }}
+          body: |
+            Ladda ner **GeoLarm-${{ env.GEOLARM_VERSION }}.apk** på din Android-telefon och öppna filen för att installera.
+            Första gången behöver du tillåta installation från din webbläsare/filhanterare.
+
+            Certifikatets SHA-256-fingeravtryck:
+            `${{ env.SIGNER_SHA256 }}`
+
+            Källkoden till just den här versionen finns under taggen v${{ env.GEOLARM_VERSION }} (Source code nedan). Licens: GPL-3.0, se NOTICE.md.
+          files: GeoLarm-${{ env.GEOLARM_VERSION }}.apk
+          make_latest: true
+
+      - name: Publicera testbygge (main)
+        if: env.RELEASE_KIND == 'dev'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Testbygge ${{ env.GEOLARM_VERSION }}
+          body: Testversion från main. Den senaste riktiga versionen finns under Latest.
+          files: GeoLarm-${{ env.GEOLARM_VERSION }}.apk
+          prerelease: true
+          make_latest: false

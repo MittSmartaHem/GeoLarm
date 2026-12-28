@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f3ef">
+  <script>
+    // Sätt tema direkt så att sidan inte blinkar i fel färg
+    (function () {
+      var pref = 'auto';
+      try { pref = (JSON.parse(localStorage.getItem('geolarm.settings')) || {}).theme || 'auto'; } catch (e) {}
+      var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
+  <meta name="description" content="GeoLarm väcker dig när du närmar dig din hållplats, oavsett hur försenad bussen är." data-i18n-content="meta.description">
+  <title>GeoLarm</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="homeBtn" class="brand" type="button" data-i18n-aria="nav.home">
+      <img src="icons/icon.svg" alt="" width="28" height="28">
+      <span>GeoLarm</span>
+    </button>
+    <div class="top-right">
+      <button id="mshBadge" class="msh-badge" type="button" data-i18n-aria="settings.aboutMsh"><img class="logo-light" src="icons/msh-house.png" alt="" width="22" height="22"><img class="logo-dark" src="icons/msh-house-dark.png" alt="" width="22" height="22"><span>MittSmartaHem</span></button>
+      <button id="settingsBtn" class="icon-btn plain" type="button" data-i18n-aria="nav.settings" data-i18n-title="nav.settings">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.5.42h3.84c.25 0 .45-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== Ställ in larm ===== -->
+  <main id="setupView" class="view">
+    <section class="card">
+      <label class="label" for="searchInput" data-i18n="setup.where"></label>
+      <div class="search">
+        <input id="searchInput" type="search" autocomplete="off" data-i18n-placeholder="setup.searchPlaceholder" enterkeyhint="search">
+        <button id="myPosBtn" class="icon-btn" type="button" data-i18n-title="setup.myPos" data-i18n-aria="setup.myPos">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A9 9 0 0 0 13 3.06V1h-2v2.06A9 9 0 0 0 3.06 11H1v2h2.06A9 9 0 0 0 11 20.94V23h2v-2.06A9 9 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg>
+        </button>
+      </div>
+      <ul id="results" class="results" hidden></ul>
+      <div id="placeChips" class="chips places" hidden></div>
+      <p class="hint" data-i18n="setup.searchHint"></p>
+      <p class="tip">💡 <span id="gmapsTip" data-i18n="setup.gmapsTip_html"></span>
+        <button id="moreTipsBtn" class="link inline" type="button" data-i18n="setup.moreTips"></button></p>
+    </section>
+
+    <div id="map" class="map" role="application" data-i18n-aria="setup.map"></div>
+
+    <section class="card">
+      <div id="destInfo" class="dest empty" data-i18n="setup.noDest"></div>
+
+      <div class="segmented" role="tablist" data-i18n-aria="setup.alarmType">
+        <button type="button" role="tab" data-mode="distance" class="on" data-i18n="mode.distance"></button>
+        <button type="button" role="tab" data-mode="time" data-i18n="mode.time"></button>
+      </div>
+
+      <div id="distanceBlock">
+        <div class="row-between">
+          <label class="label" for="radius" data-i18n="setup.alarmWhen"></label>
+          <output id="radiusOut" class="value-out">1 km</output>
+        </div>
+        <input id="radius" type="range" min="100" max="10000" step="50" value="1000">
+        <div class="chips" id="radiusChips">
+          <button type="button" data-r="500">500 m</button>
+          <button type="button" data-r="1000">1 km</button>
+          <button type="button" data-r="2000">2 km</button>
+          <button type="button" data-r="3000">3 km</button>
+          <button type="button" data-r="5000">5 km</button>
+          <button type="button" data-r="10000">10 km</button>
+        </div>
+        <p class="hint" data-i18n="setup.distanceHint"></p>
+      </div>
+
+      <div id="timeBlock" hidden>
+        <div class="row-between">
+          <label class="label" for="minutes" data-i18n="setup.wakeMe"></label>
+          <output id="minutesOut" class="value-out">15 min</output>
+        </div>
+        <input id="minutes" type="range" min="1" max="60" step="1" value="15">
+        <div class="chips" id="minuteChips">
+          <button type="button" data-m="5">5 min</button>
+          <button type="button" data-m="10">10 min</button>
+          <button type="button" data-m="15">15 min</button>
+          <button type="button" data-m="20">20 min</button>
+          <button type="button" data-m="30">30 min</button>
+        </div>
+        <p class="hint" data-i18n="setup.timeHint"></p>
+      </div>
+
+      <div class="actions">
+        <button id="startBtn" class="primary" type="button" disabled data-i18n="setup.start"></button>
+        <button id="saveBtn" class="secondary" type="button" disabled data-i18n-title="setup.saveTitle" data-i18n="setup.save"></button>
+      </div>
+      <button id="testBtn" class="link" type="button" data-i18n="setup.test"></button>
+    </section>
+
+    <section id="promoCard" class="card promo" hidden>
+      <div class="promo-head">
+        <img class="logo-light" src="icons/mittsmartahem.png" alt="Mitt Smarta Hem" width="56" height="56"><img class="logo-dark" src="icons/mittsmartahem-dark.png" alt="Mitt Smarta Hem" width="56" height="56">
+        <div><strong data-i18n="promo.title"></strong><p class="muted small" data-i18n="promo.text"></p></div>
+      </div>
+      <div class="promo-links">
+        <a id="youtubeLink" class="pill yt" target="_blank" rel="noopener" data-i18n="promo.youtube" hidden></a>
+        <a id="websiteLink" class="pill web" target="_blank" rel="noopener" data-i18n="promo.website" hidden></a>
+        <a id="supportLink" class="pill coffee" target="_blank" rel="noopener" data-i18n="promo.coffee" hidden></a>
+      </div>
+    </section>
+
+    <p id="webNote" class="note" hidden data-i18n="setup.webNote_html"></p>
+  </main>
+
+  <!-- ===== Inställningar ===== -->
+  <main id="settingsView" class="view" hidden>
+    <section class="card">
+      <span class="label" data-i18n="settings.appearance"></span>
+      <div class="segmented three" id="themeSeg" role="tablist" data-i18n-aria="settings.appearance">
+        <button type="button" role="tab" data-theme-opt="auto" data-i18n="theme.auto"></button>
+        <button type="button" role="tab" data-theme-opt="light" data-i18n="theme.light"></button>
+        <button type="button" role="tab" data-theme-opt="dark" data-i18n="theme.dark"></button>
+      </div>
+      <p class="hint" data-i18n="theme.hint"></p>
+
+      <label class="label spaced" for="langSelect" data-i18n="settings.language"></label>
+      <select id="langSelect" class="select"></select>
+    </section>
+
+    <section class="card">
+      <h2 class="h2" data-i18n="settings.defaults"></h2>
+      <p class="hint top" data-i18n="settings.defaultsHint"></p>
+
+      <span class="label" data-i18n="setup.alarmType"></span>
+      <div class="segmented" id="defModeSeg" role="tablist" data-i18n-aria="setup.alarmType">
+        <button type="button" role="tab" data-mode="distance" data-i18n="mode.distance"></button>
+        <button type="button" role="tab" data-mode="time" data-i18n="mode.time"></button>
+      </div>
+
+      <div class="row-between">
+        <label class="label" for="defRadius" data-i18n="settings.defRadius"></label>
+        <output id="defRadiusOut" class="value-out">1 km</output>
+      </div>
+      <input id="defRadius" type="range" min="100" max="10000" step="50" value="1000">
+
+      <div class="row-between">
+        <label class="label" for="defMinutes" data-i18n="settings.defMinutes"></label>
+        <output id="defMinutesOut" class="value-out">15 min</output>
+      </div>
+      <input id="defMinutes" type="range" min="1" max="60" step="1" value="15">
+
+      <div class="row-between">
+        <label class="label" for="snoozePct" data-i18n="settings.snoozePct"></label>
+        <output id="snoozePctOut" class="value-out">50 %</output>
+      </div>
+      <input id="snoozePct" type="range" min="10" max="90" step="10" value="50">
+      <p class="hint" data-i18n="settings.snoozeHint"></p>
+
+      <label class="switch-row spaced" for="batterySaver">
+        <span><span class="label" data-i18n="saver.title"></span><span class="hint" data-i18n="saver.hint"></span></span>
+        <input id="batterySaver" type="checkbox" class="switch" checked>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2 class="h2" data-i18n="sound.title"></h2>
+      <div id="soundNative" hidden>
+        <p class="hint top" data-i18n="sound.hint"></p>
+        <div class="sound-row"><span class="muted" data-i18n="sound.selected"></span><strong id="soundName"></strong></div>
+        <div class="actions tight">
+          <button id="pickSoundBtn" class="secondary grow" type="button" data-i18n="sound.pick"></button>
+          <button id="previewSoundBtn" class="secondary" type="button" data-i18n="sound.listen"></button>
+        </div>
+      </div>
+      <p id="soundWeb" class="hint top" hidden data-i18n="sound.web"></p>
+    </section>
+
+    <section class="card">
+      <h2 class="h2" data-i18n="places.title"></h2>
+      <p class="hint top" data-i18n="places.hint"></p>
+      <p id="quickHint" class="hint top" hidden data-i18n="quick.hint"></p>
+      <ul id="placeList" class="places-list"></ul>
+      <p id="noPlaces" class="muted" data-i18n="places.none"></p>
+      <button id="addPlaceBtn" class="secondary full" type="button" data-i18n="places.add"></button>
+    </section>
+
+    <section class="card">
+      <h2 class="h2" data-i18n="move.title"></h2>
+      <p class="hint top" data-i18n="move.hint"></p>
+      <div class="actions tight">
+        <button id="exportBtn" class="secondary grow" type="button" data-i18n="move.export"></button>
+        <button id="importBtn" class="secondary grow" type="button" data-i18n="move.import"></button>
+      </div>
+      <input id="importFile" type="file" accept="application/json,.json,.geojson,text/csv,.csv,text/plain" hidden>
+      <div id="jsonBox" hidden>
+        <textarea id="jsonText" class="json" rows="8" spellcheck="false"></textarea>
+        <div class="actions tight">
+          <button id="copyJsonBtn" class="secondary grow" type="button" data-i18n="move.copy"></button>
+          <button id="applyJsonBtn" class="primary grow" type="button" hidden data-i18n="move.applyPasted"></button>
+        </div>
+        <p id="jsonHint" class="hint"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <button id="openTipsBtn" class="row-link" type="button"><span data-i18n="settings.tips"></span><span aria-hidden="true">›</span></button>
+      <button id="openMshBtn" class="row-link sep" type="button"><span data-i18n="settings.aboutMsh"></span><span aria-hidden="true">›</span></button>
+    </section>
+
+    <section class="card">
+      <h2 class="h2" data-i18n="about.title"></h2>
+      <p class="muted small"><span data-i18n="about.free"></span> <span id="aboutVersion"></span></p>
+      <h3 class="sub-h" data-i18n="privacy.title"></h3>
+      <p class="muted small" data-i18n="privacy.text_html"></p>
+      <h3 class="sub-h" data-i18n="license.title"></h3>
+      <p class="muted small"><span data-i18n="license.text"></span> <a id="sourceLink" target="_blank" rel="noopener" data-i18n="license.source"></a></p>
+      <details id="licenses" class="licenses">
+        <summary data-i18n="license.show"></summary>
+        <pre id="licensesText" tabindex="0"></pre>
+      </details>
+    </section>
+  </main>
+
+  <!-- ===== Tips ===== -->
+  <main id="tipsView" class="view" hidden>
+    <button id="tipsBackBtn" class="link back" type="button" data-i18n="tips.back"></button>
+
+    <section class="card tips">
+      <h2 class="h2" data-i18n="tips.gmapsTitle"></h2>
+      <p data-i18n="tips.gmapsIntro"></p>
+      <h3 data-i18n="tips.shareTitle"></h3>
+      <ol>
+        <li data-i18n="tips.share1"></li>
+        <li data-i18n="tips.share2_html"></li>
+        <li data-i18n="tips.share3_html"></li>
+      </ol>
+      <p class="muted small" id="webShareNote" data-i18n="tips.shareWeb"></p>
+      <h3 data-i18n="tips.takeoutTitle"></h3>
+      <ol>
+        <li data-i18n="tips.takeout1_html"></li>
+        <li data-i18n="tips.takeout2_html"></li>
+        <li data-i18n="tips.takeout3"></li>
+        <li data-i18n="tips.takeout4_html"></li>
+        <li data-i18n="tips.takeout5_html"></li>
+      </ol>
+      <p class="muted small" data-i18n="tips.takeoutNote"></p>
+    </section>
+
+    <section class="card tips">
+      <h2 class="h2" data-i18n="tips.chooseTitle"></h2>
+      <ul>
+        <li data-i18n="tips.choose1_html"></li>
+        <li data-i18n="tips.choose2_html"></li>
+        <li data-i18n="tips.choose3_html"></li>
+        <li data-i18n="tips.choose4_html"></li>
+      </ul>
+    </section>
+
+    <section class="card tips">
+      <h2 class="h2" data-i18n="tips.sureTitle"></h2>
+      <ul>
+        <li data-i18n="tips.sure1_html"></li>
+        <li data-i18n="tips.sure2_html"></li>
+        <li data-i18n="tips.sure3_html"></li>
+        <li data-i18n="tips.sure4_html"></li>
+        <li data-i18n="tips.sure5"></li>
+      </ul>
+    </section>
+
+    <section class="card tips">
+      <h2 class="h2" data-i18n="tips.phoneTitle"></h2>
+      <p data-i18n="tips.phone_html"></p>
+    </section>
+  </main>
+
+  <!-- ===== Om Mitt Smarta Hem ===== -->
+  <main id="mshView" class="view" hidden>
+    <button id="mshBackBtn" class="link back" type="button" data-i18n="msh.back"></button>
+    <section class="card msh">
+      <img class="logo-light" src="icons/mittsmartahem.png" alt="Mitt Smarta Hem" width="150" height="150"><img class="logo-dark" src="icons/mittsmartahem-dark.png" alt="Mitt Smarta Hem" width="150" height="150">
+      <p class="muted" data-i18n="msh.tagline"></p>
+      <p data-i18n="msh.text"></p>
+      <div class="msh-links">
+        <a id="mshWebsite" class="pill web big" target="_blank" rel="noopener" data-i18n="msh.website"></a>
+        <a id="mshYoutube" class="pill yt big" target="_blank" rel="noopener" data-i18n="msh.youtube"></a>
+      </div>
+    </section>
+    <section class="card msh">
+      <h2 class="h2" data-i18n="msh.coffeeTitle"></h2>
+      <p data-i18n="msh.coffeeText"></p>
+      <a id="mshCoffee" class="pill coffee big" target="_blank" rel="noopener" data-i18n="msh.coffee"></a>
+    </section>
+  </main>
+
+  <!-- ===== Aktivt larm ===== -->
+  <main id="activeView" class="view" hidden>
+    <section class="card active-card">
+      <p class="muted" data-i18n="active.headingTo"></p>
+      <h1 id="activeName" class="active-name">–</h1>
+      <div class="big-distance"><span id="bigVal">–</span><small id="bigUnit"></small></div>
+      <p class="muted" id="bigCaption"></p>
+      <div class="progress"><div id="progressBar"></div></div>
+      <dl class="stats">
+        <div><dt data-i18n="active.distLeft"></dt><dd id="distVal">–</dd></div>
+        <div><dt data-i18n="active.alarms"></dt><dd id="toAlarm">–</dd></div>
+        <div><dt data-i18n="active.eta"></dt><dd id="etaVal">–</dd></div>
+        <div><dt data-i18n="active.speed"></dt><dd id="speedVal">–</dd></div>
+      </dl>
+      <p id="statusLine" class="status"></p>
+    </section>
+    <div id="activeMap" class="map small"></div>
+    <section class="card">
+      <button id="stopBtn" class="danger" type="button" data-i18n="active.stop"></button>
+      <p id="activeWebNote" class="hint" hidden data-i18n="active.webNote"></p>
+    </section>
+  </main>
+
+  <!-- ===== Larmet går ===== -->
+  <div id="alarmOverlay" class="alarm" hidden role="alertdialog" aria-labelledby="alarmTitle">
+    <div class="alarm-inner">
+      <div class="pulse">⏰</div>
+      <h1 id="alarmTitle" data-i18n="alarm.title"></h1>
+      <p id="alarmText"></p>
+      <button id="dismissBtn" class="dismiss" type="button" data-i18n="alarm.dismiss"></button>
+      <button id="snoozeBtn" class="snooze" type="button"></button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/capacitor.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="version.js"></script>
+  <script src="config.js"></script>
+  <script src="motion.js"></script>
+  <script src="i18n/i18n.js"></script>
+  <script src="i18n/sv.js"></script>
+  <script src="i18n/en.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "name": "geolarm",
+  "version": "0.6.1",
+  "description": "GeoLarm – väckarklocka som går igång när du närmar dig en plats",
+  "scripts": {
+    "serve": "npx --yes http-server www -p 8080 -c-1",
+    "sync": "npx cap sync android",
+    "build:apk": "npx cap sync android && cd android && ./gradlew assembleDebug",
+    "postinstall": "patch-package"
+  },
+  "keywords": [],
+  "author": "Mitt Smarta Hem (https://mittsmartahem.nu)",
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "leaflet": "^1.9.4",
+    "patch-package": "^8.0.1"
+  },
+  "dependencies": {
+    "@capacitor-community/background-geolocation": "2.0.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@capacitor/status-bar": "^9.0.2"
+  },
+  "private": true
+}

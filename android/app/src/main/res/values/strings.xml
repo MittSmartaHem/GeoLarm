@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GeoLarm</string>
+    <string name="title_activity_main">GeoLarm</string>
+    <string name="package_name">se.geolarm.app</string>
+    <string name="custom_url_scheme">se.geolarm.app</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">GeoLarm active</string>
+    <string name="share_label">Save in GeoLarm</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_stat_geolarm</string>
+    <string name="capacitor_background_geolocation_notification_color">#2563EB</string>
+</resources>

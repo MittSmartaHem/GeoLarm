@@ -1,0 +1,227 @@
+diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
+index a92fcf9..708e3a9 100644
+--- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
++++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocation.java
+@@ -92,75 +92,112 @@ public class BackgroundGeolocation extends Plugin {
+         }
+         Notification backgroundNotification = null;
+         String backgroundMessage = call.getString("backgroundMessage");
+-
+         if (backgroundMessage != null) {
+-            Notification.Builder builder = new Notification.Builder(getContext())
+-                    .setContentTitle(
+-                            call.getString(
+-                                "backgroundTitle",
+-                                "Using your location"
+-                            )
+-                    )
+-                    .setContentText(backgroundMessage)
+-                    .setOngoing(true)
+-                    .setPriority(Notification.PRIORITY_HIGH)
+-                    .setWhen(System.currentTimeMillis());
+-
+-            try {
+-                String name = getAppString(
+-                        "capacitor_background_geolocation_notification_icon",
+-                        "mipmap/ic_launcher"
+-                );
+-                String[] parts = name.split("/");
+-                // It is actually necessary to set a valid icon for the notification to behave
+-                // correctly when tapped. If there is no icon specified, tapping it will open the
+-                // app's settings, rather than bringing the application to the foreground.
+-                builder.setSmallIcon(
+-                        getAppResourceIdentifier(parts[1], parts[0])
+-                );
+-            } catch (Exception e) {
+-                Logger.error("Could not set notification icon", e);
+-            }
++            backgroundNotification = buildNotification(
++                    call.getString("backgroundTitle", "Using your location"),
++                    backgroundMessage, -1);
++        }
++        service.addWatcher(
++                call.getCallbackId(),
++                backgroundNotification,
++                call.getFloat("distanceFilter", 0f)
++        );
++    }
+ 
+-            try {
+-                String color = getAppString(
+-                        "capacitor_background_geolocation_notification_color",
+-                        null
+-                );
+-                if (color != null) {
+-                    builder.setColor(Color.parseColor(color));
+-                }
+-            } catch (Exception e) {
+-                Logger.error("Could not set notification color", e);
+-            }
++    // GeoLarm: bygger notisen för förgrundstjänsten (visas också på låsskärmen).
++    private Notification buildNotification(String title, String message, int progress) {
++        Notification.Builder builder = new Notification.Builder(getContext())
++                .setContentTitle(title)
++                .setContentText(message)
++                .setOnlyAlertOnce(true)
++                .setVisibility(Notification.VISIBILITY_PUBLIC)
++                .setOngoing(true)
++                .setPriority(Notification.PRIORITY_HIGH)
++                .setWhen(System.currentTimeMillis());
+ 
+-            Intent launchIntent = getContext().getPackageManager().getLaunchIntentForPackage(
+-                    getContext().getPackageName()
++        try {
++            String name = getAppString(
++                    "capacitor_background_geolocation_notification_icon",
++                    "mipmap/ic_launcher"
+             );
+-            if (launchIntent != null) {
+-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+-                builder.setContentIntent(
+-                        PendingIntent.getActivity(
+-                                getContext(),
+-                                0,
+-                                launchIntent,
+-                                PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE
+-                        )
+-                );
+-            }
++            String[] parts = name.split("/");
++            // It is actually necessary to set a valid icon for the notification to behave
++            // correctly when tapped. If there is no icon specified, tapping it will open the
++            // app's settings, rather than bringing the application to the foreground.
++            builder.setSmallIcon(
++                    getAppResourceIdentifier(parts[1], parts[0])
++            );
++        } catch (Exception e) {
++            Logger.error("Could not set notification icon", e);
++        }
+ 
+-            // Set the Channel ID for Android O.
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-                builder.setChannelId(BackgroundGeolocationService.class.getPackage().getName());
++        try {
++            String color = getAppString(
++                    "capacitor_background_geolocation_notification_color",
++                    null
++            );
++            if (color != null) {
++                builder.setColor(Color.parseColor(color));
+             }
+-
+-            backgroundNotification = builder.build();
++        } catch (Exception e) {
++            Logger.error("Could not set notification color", e);
+         }
+-        service.addWatcher(
+-                call.getCallbackId(),
+-                backgroundNotification,
+-                call.getFloat("distanceFilter", 0f)
++
++        Intent launchIntent = getContext().getPackageManager().getLaunchIntentForPackage(
++                getContext().getPackageName()
+         );
++        if (launchIntent != null) {
++            launchIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
++            builder.setContentIntent(
++                    PendingIntent.getActivity(
++                            getContext(),
++                            0,
++                            launchIntent,
++                            PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE
++                    )
++            );
++        }
++
++        // Set the Channel ID for Android O.
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            builder.setChannelId(BackgroundGeolocationService.class.getPackage().getName());
++        }
++
++        if (progress >= 0) {
++            builder.setProgress(100, Math.min(100, progress), false);
++        }
++        return builder.build();
++    }
++
++    // GeoLarm: uppdaterar texten i den pågående notisen (live-avstånd på låsskärmen).
++    @PluginMethod()
++    public void updateNotification(PluginCall call) {
++        String id = call.getString("id");
++        if (service == null || id == null) {
++            call.reject("Missing id.");
++            return;
++        }
++        Notification n = buildNotification(
++                call.getString("title", ""),
++                call.getString("message", ""),
++                call.getInt("progress", -1));
++        service.updateNotification(id, n);
++        call.resolve();
++    }
++
++    // GeoLarm: ändrar hur ofta och hur noggrant en bevakning läser positionen (batterisparläge).
++    // priority: "high" (GPS) eller "balanced" (wifi/mobilnät). interval i millisekunder.
++    @PluginMethod()
++    public void setRate(PluginCall call) {
++        String id = call.getString("id");
++        if (service == null || id == null) {
++            call.reject("Missing id.");
++            return;
++        }
++        long interval = call.getInt("interval", 1000);
++        boolean high = !"balanced".equals(call.getString("priority", "high"));
++        service.setRate(id, Math.max(1000L, interval), high);
++        call.resolve();
+     }
+ 
+     @PermissionCallback
+diff --git a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+index 6d7392c..204edcf 100644
+--- a/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
++++ b/node_modules/@capacitor-community/background-geolocation/android/src/main/java/com/equimaps/capacitor_background_geolocation/BackgroundGeolocationService.java
+@@ -191,6 +191,44 @@ public class BackgroundGeolocationService extends Service {
+             }
+         }
+ 
++        // GeoLarm: byt intervall/noggrannhet utan att starta om tjänsten.
++        void setRate(String id, long interval, boolean highAccuracy) {
++            for (Watcher watcher : watchers) {
++                if (watcher.id.equals(id)) {
++                    watcher.locationRequest.setInterval(interval);
++                    watcher.locationRequest.setFastestInterval(Math.min(interval, 5000L));
++                    watcher.locationRequest.setMaxWaitTime(interval);
++                    watcher.locationRequest.setPriority(highAccuracy
++                            ? LocationRequest.PRIORITY_HIGH_ACCURACY
++                            : LocationRequest.PRIORITY_BALANCED_POWER_ACCURACY);
++                    try {
++                        watcher.client.removeLocationUpdates(watcher.locationCallback);
++                        watcher.client.requestLocationUpdates(
++                                watcher.locationRequest,
++                                watcher.locationCallback,
++                                null
++                        );
++                    } catch (SecurityException ignore) {}
++                    return;
++                }
++            }
++        }
++
++        // GeoLarm: ersätt notisen (samma id som förgrundsnotisen, så den uppdateras på plats).
++        void updateNotification(String id, Notification notification) {
++            for (Watcher watcher : watchers) {
++                if (watcher.id.equals(id) && watcher.backgroundNotification != null) {
++                    watcher.backgroundNotification = notification;
++                    try {
++                        android.app.NotificationManager nm = (android.app.NotificationManager)
++                                getSystemService(NOTIFICATION_SERVICE);
++                        if (nm != null) nm.notify(NOTIFICATION_ID, notification);
++                    } catch (Exception ignore) {}
++                    return;
++                }
++            }
++        }
++
+         void stopService() {
+             BackgroundGeolocationService.this.stopSelf();
+         }
